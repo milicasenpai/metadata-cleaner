@@ -199,4 +199,44 @@ mod tests {
 
         assert_eq!(orientation, Some(6));
     }
+    #[test]
+    fn cli_removes_xmp_and_preserves_orientation() {
+        use std::{fs, process::Command};
+
+        let dir = std::env::temp_dir().join(format!("metadata-cleaner-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let input = dir.join("input.jpeg");
+        let output = dir.join("output.jpeg");
+
+        let mut expected = vec![0xFF, 0xD8];
+        expected.extend_from_slice(&orientation_exif_segment(6));
+
+        let xmp = b"http://ns.adobe.com/xap/1.0/\0<xmp/>";
+        let mut original = expected.clone();
+        original.extend_from_slice(&[0xFF, 0xE1]);
+        original.extend_from_slice(&((xmp.len() + 2) as u16).to_be_bytes());
+        original.extend_from_slice(xmp);
+
+        let tail = [0xFF, 0xDA, 0, 0, 0xFF, 0xD9];
+        original.extend_from_slice(&tail);
+        expected.extend_from_slice(&tail);
+        fs::write(&input, original).unwrap();
+
+        let run = Command::new("cargo")
+            .args(["run", "--quiet", "--"])
+            .arg(&input)
+            .arg(&output)
+            .output()
+            .unwrap();
+
+        let actual = fs::read(&output);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(actual.unwrap(), expected);
+    }
 }
